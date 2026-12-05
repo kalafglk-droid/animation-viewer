@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Animation Viewer")]
 [assembly: AssemblyProduct("Animation Viewer")]
-[assembly: AssemblyVersion("1.7.0.0")]
+[assembly: AssemblyVersion("1.8.0.0")]
 
 // WPF is part of Windows' .NET Framework and is loaded at run time.
 class App
@@ -51,7 +51,8 @@ class App
     {
         public string File, Error;
         public object Card, Box, Status, View;
-        public bool Converting, NeedsPreview;
+        public bool OnScreen;
+        public Clip Clip;
         public Kind Kind;
         public string Category;
     }
@@ -145,16 +146,6 @@ class App
     </Style>
   </Window.Resources>
   <DockPanel Margin='14'>
-    <Border Name='banner' DockPanel.Dock='Top' Visibility='Collapsed' Background='#123D2E' BorderBrush='#1E9E6A' BorderThickness='1' CornerRadius='12' Padding='14,10' Margin='0,0,0,10'>
-      <StackPanel>
-        <TextBlock Name='bannerTitle' FontSize='15' FontWeight='Bold' TextWrapping='Wrap'/>
-        <TextBlock Name='bannerText' Foreground='#CDEBDD' TextWrapping='Wrap' Margin='0,4,0,8'/>
-        <WrapPanel>
-          <Button Name='btnBannerUpdate' Content='حدّث الآن' Background='#1E9E6A' Padding='16,6' Margin='0,0,8,0'/>
-          <Button Name='btnBannerLater' Content='بعدين' Padding='16,6'/>
-        </WrapPanel>
-      </StackPanel>
-    </Border>
     <WrapPanel Name='toolbar' DockPanel.Dock='Top' Margin='0,-6,0,8'>
       <WrapPanel.Resources>
         <Style TargetType='Button'>
@@ -392,6 +383,7 @@ class App
         On((object)scroll, "ScrollChanged", (s, e) => dirty = true);
         Hints();
         StartTimer();
+        StartPlayer();
         On((object)chkTop, "Click", (s, e) => { window.Topmost = (bool)chkTop.IsChecked; });
         On((object)txtSearch, "TextChanged", (s, e) =>
         {
@@ -416,8 +408,6 @@ class App
 
         try { folder = File.ReadAllText(Path.Combine(settingsDir, "folder.txt")).Trim(); } catch { }
         ReadFolder();
-        On((object)Find("btnBannerUpdate"), "Click", (s, e) => Update());
-        On((object)Find("btnBannerLater"), "Click", (s, e) => { postponed = offered; Set((object)Find("banner"), "Visibility", "Collapsed"); });
         CheckForUpdate();
         // Look again every ten minutes while the program stays open.
         checker = new System.Threading.Timer(state => CheckForUpdate(), null, 600000, 600000);
@@ -450,21 +440,7 @@ class App
 
     static void Background(Action action) { new System.Threading.Thread(() => action()) { IsBackground = true }.Start(); }
 
-    static Version offered, postponed;
     static System.Threading.Timer checker;
-
-    // The first section of the published change list is what the new version brings.
-    static string WhatsNew(System.Net.WebClient web)
-    {
-        try
-        {
-            web.Encoding = System.Text.Encoding.UTF8;
-            var lines = web.DownloadString(UpdateUrl.Replace("dist/", "") + "CHANGELOG.txt?t=" + DateTime.UtcNow.Ticks)
-                .Split('\n').Select(l => l.Trim('\r', ' ', '\uFEFF')).Where(l => l.Length > 0).Skip(1).TakeWhile(l => !l.StartsWith("# "));
-            return string.Join("\n", lines.Take(5).Select(l => "•  " + l).ToArray());
-        }
-        catch (Exception) { return ""; }
-    }
 
     // Only looks; installing happens when the button is pressed.
     static void CheckForUpdate()
@@ -477,19 +453,11 @@ class App
                 {
                     Version latest = Latest(web);
                     if (latest <= Current) return;
-                    string notes = WhatsNew(web);
                     Ui(() =>
                     {
                         if (updating) return;
-                        offered = latest;
-                        if (!latest.Equals(postponed))
-                        {
-                            Find("bannerTitle").Text = "فيه تحديث جديد: الإصدار " + latest.ToString(2);
-                            Find("bannerText").Text = notes;
-                            Set((object)Find("banner"), "Visibility", "Visible");
-                        }
                         dynamic button = Find("btnUpdate");
-                        button.Content = "حدّث الآن إلى " + latest.ToString(2);
+                        button.Content = "● تحديث جديد " + latest.ToString(2);
                         Set((object)button, "Background", "#1E9E6A");
                     });
                 }
@@ -506,8 +474,6 @@ class App
         dynamic button = Find("btnUpdate");
         button.IsEnabled = false;
         button.Content = "جاري التحديث...";
-        Find("bannerTitle").Text = "جاري التحديث...";
-        Find("btnBannerUpdate").IsEnabled = false;
         string exe = Application.ExecutablePath, fresh = exe + ".new", old = exe + ".old";
         Background(() =>
         {
@@ -544,8 +510,6 @@ class App
                 updating = false;
                 button.IsEnabled = true;
                 button.Content = "تحديث البرنامج";
-                Find("btnBannerUpdate").IsEnabled = true;
-                Set((object)Find("banner"), "Visibility", "Collapsed");
                 Set((object)button, "Background", Plain);
                 if (error != null) Ask("ما قدرت أحدّث البرنامج.", error, false);
                 else Ask("عندك آخر نسخة.", null, false);
@@ -558,9 +522,7 @@ class App
     const string FfmpegSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
     static string FfmpegPath = Path.Combine(settingsDir, "ffmpeg.exe");
     static dynamic btnFfmpeg;
-    static bool asked, installing, working, closing;
-    static System.Diagnostics.Process running;
-    static readonly Queue<KeyValuePair<string[], Action<string>>> jobs = new Queue<KeyValuePair<string[], Action<string>>>();
+    static bool asked, installing, closing;
 
     static void ShowFfmpegButton() { Set((object)btnFfmpeg, "Visibility", File.Exists(FfmpegPath) ? "Collapsed" : "Visible"); }
 
@@ -604,6 +566,7 @@ class App
                 btnFfmpeg.IsEnabled = true;
                 ShowFfmpegButton();
                 ShowPage();
+                PrepareAll();
                 if (error != null) Ask("ما قدرت أنزّل FFmpeg.", error, false);
             });
         };
@@ -629,76 +592,236 @@ class App
                 BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key))).Replace("-", "") + ".mp4");
     }
 
-    static void Enqueue(string file, string preview, Action<string> done)
+    // ---- animation previews: small frames kept in memory, so they loop with no black gap ----
+    const int FramesPerSecond = 12, MaxFrames = 72;
+    const long MemoryLimit = 500L * 1024 * 1024;
+
+    class Clip { public object[] Frames; public long Bytes, Used; }
+
+    static readonly Dictionary<string, Clip> clips = new Dictionary<string, Clip>();
+    static readonly Dictionary<string, object> pictures = new Dictionary<string, object>();
+    static readonly Dictionary<string, string> failed = new Dictionary<string, string>();
+    static readonly HashSet<string> reading = new HashSet<string>();
+    static readonly LinkedList<string> jobs = new LinkedList<string>();
+    static readonly HashSet<string> active = new HashSet<string>();
+    static readonly List<System.Diagnostics.Process> running = new List<System.Diagnostics.Process>();
+    static readonly System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+    static int workers;
+    static long memory;
+    static object player;
+
+    static bool IsPlayer(object view) { return view != null && view.GetType().Name == "MediaElement"; }
+
+    static string FramesPath(string file) { return Path.ChangeExtension(PreviewPath(file), null) + "_frames"; }
+
+    static void Info()
+    {
+        int waiting;
+        lock (jobs) waiting = jobs.Count + active.Count;
+        lblInfo.Text = folder == null ? "" : "عدد الملفات: " + items.Count + (waiting > 0 ? "   |   باقي تجهيز: " + waiting : "");
+    }
+
+    // urgent: the card is on screen now, so its file jumps the queue.
+    static void Request(string file, bool urgent)
     {
         lock (jobs)
         {
-            jobs.Enqueue(new KeyValuePair<string[], Action<string>>(new[] { file, preview }, done));
-            if (working) return;
-            working = true;
+            if (active.Contains(file) || failed.ContainsKey(file)) return;
+            if (urgent) { jobs.Remove(file); jobs.AddFirst(file); }
+            else if (!jobs.Contains(file)) jobs.AddLast(file);
+            int wanted = Math.Max(1, Math.Min(3, Environment.ProcessorCount / 2));
+            while (workers < wanted && workers < jobs.Count) { workers++; Background(Work); }
         }
-        new System.Threading.Thread(Work) { IsBackground = true }.Start();
+    }
+
+    // Prepare the whole library ahead of scrolling.
+    static void PrepareAll()
+    {
+        lock (jobs) jobs.Clear();
+        if (!File.Exists(FfmpegPath)) return;
+        foreach (string file in all)
+        {
+            try { if (KindOf(file) == Kind.Video && !Directory.Exists(FramesPath(file))) Request(file, false); }
+            catch (IOException) { }
+        }
     }
 
     static void Work()
     {
         while (true)
         {
-            KeyValuePair<string[], Action<string>> job;
+            string file;
             lock (jobs)
             {
-                if (jobs.Count == 0 || closing) { working = false; return; }
-                job = jobs.Dequeue();
+                if (jobs.Count == 0 || closing) { workers--; return; }
+                file = jobs.First.Value;
+                jobs.RemoveFirst();
+                active.Add(file);
             }
-            string error;
-            try { error = Convert(job.Key[0], job.Key[1]); }
+            string error = null;
+            try
+            {
+                string target = FramesPath(file);
+                if (!Directory.Exists(target)) error = MakeFrames(file, target);
+            }
             catch (Exception ex) { error = ex.Message; }
-            if (!closing) { var done = job.Value; Ui(() => done(error)); }
+            lock (jobs)
+            {
+                active.Remove(file);
+                if (error != null && !closing) failed[file] = error;
+            }
+            if (!closing) Ui(() => { dirty = true; Info(); });
         }
     }
 
-    // Small H.264 copy for display only; transparency is drawn over grey. The original is never changed.
-    static string Convert(string file, string preview)
+    // Writes numbered pictures; transparency is drawn over grey. The original is never changed.
+    static string MakeFrames(string file, string target)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(preview));
-        string temp = preview + ".part.mp4";
+        string temp = target + ".part";
         string error = null;
         bool webm = Path.GetExtension(file).ToLowerInvariant() == ".webm";
         // The libvpx decoder keeps WebM transparency; fall back to the default decoder for other codecs.
         foreach (string decoder in webm ? new[] { "-c:v libvpx-vp9 ", "" } : new[] { "" })
         {
+            if (Directory.Exists(temp)) Directory.Delete(temp, true);
+            Directory.CreateDirectory(temp);
+            // % is special in the output pattern, so it is doubled in the folder part.
             var start = new System.Diagnostics.ProcessStartInfo(FfmpegPath,
-                "-y -nostdin -v error " + decoder + "-i \"" + file + "\" -t 15 -an -filter_complex " +
-                "\"[0:v:0]scale=360:-2,format=rgba,split[a][b];[a]drawbox=c=0x55555F:t=fill:replace=1[bg];" +
-                "[bg][b]overlay=format=auto,format=yuv420p\" -c:v libx264 -preset veryfast -crf 26 \"" + temp + "\"")
+                "-y -nostdin -v error " + decoder + "-t 6 -i \"" + file + "\" -an -filter_complex " +
+                "\"[0:v:0]fps=" + FramesPerSecond + ",scale=220:160:force_original_aspect_ratio=decrease:force_divisible_by=2,format=rgba,split[a][b];" +
+                "[a]drawbox=c=0x55555F:t=fill:replace=1[bg];[bg][b]overlay=format=auto,format=yuvj420p\" -frames:v " + MaxFrames +
+                " -q:v 4 \"" + Path.Combine(temp.Replace("%", "%%"), "f%03d.jpg") + "\"")
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
             var log = new System.Text.StringBuilder();
             using (var process = new System.Diagnostics.Process { StartInfo = start })
             {
                 process.ErrorDataReceived += (s, e) => { if (e.Data != null && log.Length < 600) log.AppendLine(e.Data); };
                 process.Start();
-                running = process;
+                lock (running) running.Add(process);
                 process.BeginErrorReadLine();
                 if (!process.WaitForExit(120000)) { process.Kill(); log.AppendLine("timeout"); }
                 process.WaitForExit();
-                running = null;
-                if (process.ExitCode == 0 && File.Exists(temp))
+                lock (running) running.Remove(process);
+                if (process.ExitCode == 0 && Directory.GetFiles(temp, "*.jpg").Length > 0)
                 {
-                    File.Delete(preview);
-                    File.Move(temp, preview);
+                    Directory.Move(temp, target);
                     return null;
                 }
             }
             error = log.ToString().Trim();
-            try { File.Delete(temp); } catch { }
         }
+        try { Directory.Delete(temp, true); } catch { }
         return string.IsNullOrEmpty(error) ? "FFmpeg failed" : error;
+    }
+
+    static object Bitmap(string path, int width)
+    {
+        dynamic bmp = New(Core, "System.Windows.Media.Imaging.BitmapImage");
+        bmp.BeginInit();
+        Set((object)bmp, "CacheOption", "OnLoad");
+        if (width > 0) bmp.DecodePixelWidth = width;
+        bmp.UriSource = new Uri(path);
+        bmp.EndInit();
+        bmp.Freeze();
+        return (object)bmp;
+    }
+
+    static void ShowClip(Item item)
+    {
+        dynamic status = item.Status;
+        string path = FramesPath(item.File), error;
+        Clip clip;
+        if (clips.TryGetValue(path, out clip))
+        {
+            dynamic image = New(Framework, "System.Windows.Controls.Image");
+            image.Source = (dynamic)clip.Frames[0];
+            ((dynamic)item.Box).Children.Insert(0, image);
+            item.View = (object)image;
+            item.Clip = clip;
+            status.Text = "";
+            return;
+        }
+        lock (jobs) failed.TryGetValue(item.File, out error);
+        if (error != null)
+        {
+            item.Error = error;
+            status.Text = "تعذر العرض";
+            Tip(item.Card, Path.GetFileName(item.File), error);
+        }
+        else if (Directory.Exists(path)) ReadClip(item.File, path);
+        else { status.Text = "جاري التجهيز..."; Request(item.File, true); }
+    }
+
+    static void ReadClip(string file, string path)
+    {
+        if (!reading.Add(path)) return;
+        System.Threading.ThreadPool.QueueUserWorkItem(state =>
+        {
+            Clip clip = null;
+            string error = null;
+            try
+            {
+                var frames = Directory.GetFiles(path, "*.jpg").OrderBy(f => f, StringComparer.Ordinal).Select(f => Bitmap(f, 0)).ToArray();
+                if (frames.Length == 0) throw new InvalidDataException("No preview frames.");
+                dynamic first = frames[0];
+                clip = new Clip { Frames = frames, Bytes = (long)(int)first.PixelWidth * (int)first.PixelHeight * 4 * frames.Length };
+            }
+            catch (Exception ex) { error = ex.Message; }
+            Ui(() =>
+            {
+                reading.Remove(path);
+                if (clip == null) { lock (jobs) failed[file] = error; }
+                else { clip.Used = clock.ElapsedMilliseconds; clips[path] = clip; memory += clip.Bytes; Trim(); }
+                dirty = true;
+            });
+        });
+    }
+
+    // Frames stay in memory until the limit; then the ones seen longest ago go first.
+    static void Trim()
+    {
+        if (memory <= MemoryLimit) return;
+        foreach (var old in clips.OrderBy(c => c.Value.Used).ToList())
+        {
+            if (memory <= MemoryLimit * 8 / 10) break;
+            if (items.Any(i => i.Clip == old.Value && i.OnScreen)) continue;
+            foreach (Item item in items.Where(i => i.Clip == old.Value).ToList()) Unload(item);
+            clips.Remove(old.Key);
+            memory -= old.Value.Bytes;
+        }
+    }
+
+    static void Animate()
+    {
+        long now = clock.ElapsedMilliseconds;
+        foreach (Item item in items)
+        {
+            if (!item.OnScreen || item.Clip == null || item.View == null) continue;
+            item.Clip.Used = now;
+            dynamic image = item.View;
+            object frame = item.Clip.Frames[(int)(now * FramesPerSecond / 1000 % item.Clip.Frames.Length)];
+            if (!object.ReferenceEquals((object)image.Source, frame)) image.Source = (dynamic)frame;
+        }
+    }
+
+    static void StartPlayer()
+    {
+        dynamic t = New(Assembly.Load("WindowsBase" + Token), "System.Windows.Threading.DispatcherTimer");
+        t.Interval = TimeSpan.FromMilliseconds(1000 / FramesPerSecond);
+        On((object)t, "Tick", (s, e) =>
+        {
+            try { Animate(); }
+            catch (Exception ex) { t.Stop(); Ask("صار خطأ في تشغيل المعاينات.", ex.ToString(), false); }
+        });
+        t.Start();
+        player = t;
     }
 
     static void StopConverting()
     {
         closing = true;
-        try { var p = running; if (p != null) p.Kill(); } catch { }
+        lock (running)
+            foreach (var p in running) try { p.Kill(); } catch { }
     }
 
     static dynamic Find(string name) { return window.FindName(name); }
@@ -738,6 +861,7 @@ class App
         }
         else folder = null;
         Filter();
+        PrepareAll();
     }
 
     static void Filter()
@@ -794,7 +918,6 @@ class App
     static void ShowPage()
     {
         Clear();
-        lock (jobs) jobs.Clear();
         var found = folder == null ? new List<Item>() : shown.Select(f => new Item { File = f, Kind = KindOf(f), Category = CategoryOf(f, folder) }).ToList();
         Chips(found);
         dynamic sections = Find("sections");
@@ -834,7 +957,7 @@ class App
             Set((object)empty, "TextAlignment", "Center"); Set((object)empty, "Margin", "10,40");
             sections.Children.Add(empty);
         }
-        lblInfo.Text = folder == null ? "" : "عدد الملفات: " + items.Count;
+        Info();
         dirty = true;
         scroll.ScrollToTop();
     }
@@ -935,6 +1058,7 @@ class App
         var wanted = new List<Item>();
         var others = new List<Item>();
         int playing = 0;
+        bool frames = File.Exists(FfmpegPath);
         foreach (Item item in items)
         {
             dynamic card = item.Card;
@@ -947,8 +1071,10 @@ class App
                 near = y + (double)card.ActualHeight > -150 && y < height + 150;
             }
             if (item.Kind == Kind.Audio) { if (!(bool)card.IsVisible && item == sound) PlaySound(item); continue; }
-            if (near && (item.Kind != Kind.Video || playing++ < MaxPlaying)) wanted.Add(item);
-            else others.Add(item);
+            item.OnScreen = near;
+            bool player = IsPlayer(item.View);
+            if (near && (item.Kind != Kind.Video || frames || playing++ < MaxPlaying)) wanted.Add(item);
+            else if (player) others.Add(item);
         }
         foreach (Item item in others) Unload(item);
         foreach (Item item in wanted) Load(item);
@@ -966,7 +1092,8 @@ class App
         if (item.View == null) return;
         dynamic view = item.View;
         item.View = null;
-        if (((object)view).GetType().Name == "MediaElement") view.Close();
+        if (IsPlayer((object)view)) view.Close();
+        item.Clip = null;
         if (sound == item) sound = null;
         ((dynamic)item.Box).Children.Remove(view);
     }
@@ -993,35 +1120,16 @@ class App
             if (item.Kind == Kind.Picture)
             {
                 dynamic image = New(Framework, "System.Windows.Controls.Image");
-                dynamic bmp = New(Core, "System.Windows.Media.Imaging.BitmapImage");
-                bmp.BeginInit();
-                Set((object)bmp, "CacheOption", "OnLoad");
-                bmp.DecodePixelWidth = 320;
-                bmp.UriSource = new Uri(item.File);
-                bmp.EndInit();
-                image.Source = bmp;
+                object bitmap;
+                string key = PreviewPath(item.File);
+                if (!pictures.TryGetValue(key, out bitmap)) pictures[key] = bitmap = Bitmap(item.File, 320);
+                image.Source = (dynamic)bitmap;
                 box.Children.Insert(0, image);
                 item.View = (object)image;
                 return;
             }
 
-            string preview = PreviewPath(item.File), ext = Path.GetExtension(item.File).ToLowerInvariant();
-            bool converted = File.Exists(preview);
-            if (!converted && File.Exists(FfmpegPath) && (item.NeedsPreview || ext == ".mov" || ext == ".webm"))
-            {
-                status.Text = "جاري التجهيز...";
-                if (item.Converting) return;
-                item.Converting = true;
-                Enqueue(item.File, preview, error =>
-                {
-                    item.Converting = false;
-                    item.Error = error;
-                    if (error != null) Tip(item.Card, Path.GetFileName(item.File), error);
-                    status.Text = error == null ? "" : "تعذر العرض";
-                    dirty = true;
-                });
-                return;
-            }
+            if (File.Exists(FfmpegPath)) { ShowClip(item); return; }
 
             dynamic media = New(Framework, "System.Windows.Controls.MediaElement");
             Set((object)media, "LoadedBehavior", "Manual");
@@ -1033,7 +1141,6 @@ class App
             {
                 if (!object.ReferenceEquals(item.View, (object)s)) return;
                 Unload(item);
-                if (!converted && File.Exists(FfmpegPath)) { item.NeedsPreview = true; dirty = true; return; }
                 item.Error = "failed";
                 status.Text = "تعذر العرض";
                 if (!File.Exists(FfmpegPath) && !asked)
@@ -1045,7 +1152,7 @@ class App
             status.Text = "";
             box.Children.Insert(0, media);
             item.View = (object)media;
-            media.Source = new Uri(converted ? preview : item.File);
+            media.Source = new Uri(item.File);
             media.Play();
         }
         catch (Exception ex)
