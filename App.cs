@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Animation Viewer")]
 [assembly: AssemblyProduct("Animation Viewer")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
 
 // WPF is part of Windows' .NET Framework and is loaded at run time.
 class App
@@ -145,6 +145,16 @@ class App
     </Style>
   </Window.Resources>
   <DockPanel Margin='14'>
+    <Border Name='banner' DockPanel.Dock='Top' Visibility='Collapsed' Background='#123D2E' BorderBrush='#1E9E6A' BorderThickness='1' CornerRadius='12' Padding='14,10' Margin='0,0,0,10'>
+      <StackPanel>
+        <TextBlock Name='bannerTitle' FontSize='15' FontWeight='Bold' TextWrapping='Wrap'/>
+        <TextBlock Name='bannerText' Foreground='#CDEBDD' TextWrapping='Wrap' Margin='0,4,0,8'/>
+        <WrapPanel>
+          <Button Name='btnBannerUpdate' Content='حدّث الآن' Background='#1E9E6A' Padding='16,6' Margin='0,0,8,0'/>
+          <Button Name='btnBannerLater' Content='بعدين' Padding='16,6'/>
+        </WrapPanel>
+      </StackPanel>
+    </Border>
     <WrapPanel Name='toolbar' DockPanel.Dock='Top' Margin='0,-6,0,8'>
       <WrapPanel.Resources>
         <Style TargetType='Button'>
@@ -406,7 +416,11 @@ class App
 
         try { folder = File.ReadAllText(Path.Combine(settingsDir, "folder.txt")).Trim(); } catch { }
         ReadFolder();
+        On((object)Find("btnBannerUpdate"), "Click", (s, e) => Update());
+        On((object)Find("btnBannerLater"), "Click", (s, e) => { postponed = offered; Set((object)Find("banner"), "Visibility", "Collapsed"); });
         CheckForUpdate();
+        // Look again every ten minutes while the program stays open.
+        checker = new System.Threading.Timer(state => CheckForUpdate(), null, 600000, 600000);
         window.ShowDialog();
     }
 
@@ -436,6 +450,22 @@ class App
 
     static void Background(Action action) { new System.Threading.Thread(() => action()) { IsBackground = true }.Start(); }
 
+    static Version offered, postponed;
+    static System.Threading.Timer checker;
+
+    // The first section of the published change list is what the new version brings.
+    static string WhatsNew(System.Net.WebClient web)
+    {
+        try
+        {
+            web.Encoding = System.Text.Encoding.UTF8;
+            var lines = web.DownloadString(UpdateUrl.Replace("dist/", "") + "CHANGELOG.txt?t=" + DateTime.UtcNow.Ticks)
+                .Split('\n').Select(l => l.Trim('\r', ' ', '\uFEFF')).Where(l => l.Length > 0).Skip(1).TakeWhile(l => !l.StartsWith("# "));
+            return string.Join("\n", lines.Take(5).Select(l => "•  " + l).ToArray());
+        }
+        catch (Exception) { return ""; }
+    }
+
     // Only looks; installing happens when the button is pressed.
     static void CheckForUpdate()
     {
@@ -447,8 +477,17 @@ class App
                 {
                     Version latest = Latest(web);
                     if (latest <= Current) return;
+                    string notes = WhatsNew(web);
                     Ui(() =>
                     {
+                        if (updating) return;
+                        offered = latest;
+                        if (!latest.Equals(postponed))
+                        {
+                            Find("bannerTitle").Text = "فيه تحديث جديد: الإصدار " + latest.ToString(2);
+                            Find("bannerText").Text = notes;
+                            Set((object)Find("banner"), "Visibility", "Visible");
+                        }
                         dynamic button = Find("btnUpdate");
                         button.Content = "حدّث الآن إلى " + latest.ToString(2);
                         Set((object)button, "Background", "#1E9E6A");
@@ -467,6 +506,8 @@ class App
         dynamic button = Find("btnUpdate");
         button.IsEnabled = false;
         button.Content = "جاري التحديث...";
+        Find("bannerTitle").Text = "جاري التحديث...";
+        Find("btnBannerUpdate").IsEnabled = false;
         string exe = Application.ExecutablePath, fresh = exe + ".new", old = exe + ".old";
         Background(() =>
         {
@@ -503,6 +544,8 @@ class App
                 updating = false;
                 button.IsEnabled = true;
                 button.Content = "تحديث البرنامج";
+                Find("btnBannerUpdate").IsEnabled = true;
+                Set((object)Find("banner"), "Visibility", "Collapsed");
                 Set((object)button, "Background", Plain);
                 if (error != null) Ask("ما قدرت أحدّث البرنامج.", error, false);
                 else Ask("عندك آخر نسخة.", null, false);
