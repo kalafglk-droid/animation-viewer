@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Animation Viewer")]
 [assembly: AssemblyProduct("Animation Viewer")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 // WPF is part of Windows' .NET Framework and is loaded at run time.
 class App
@@ -21,7 +21,7 @@ class App
     static int page;
     const int PageSize = 12;
     static dynamic dragStart;
-    static string[] extensions = { ".mp4", ".mov", ".webm", ".wmv", ".avi", ".gif", ".png", ".jpg", ".jpeg" };
+    static string[] extensions = { ".mp4", ".mov", ".webm", ".wmv", ".avi", ".mkv", ".m4v", ".flv", ".mpg", ".mpeg", ".gif", ".png", ".jpg", ".jpeg" };
     static string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AnimationViewer");
 
     class Handler
@@ -59,13 +59,14 @@ class App
 
     const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
   xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Title='عارض الانميشن' Width='900' Height='650'
-  MinWidth='680' MinHeight='400' Background='#16161A' FlowDirection='RightToLeft' WindowStartupLocation='CenterScreen' AllowDrop='True'>
+  MinWidth='780' MinHeight='400' Background='#16161A' FlowDirection='RightToLeft' WindowStartupLocation='CenterScreen' AllowDrop='True'>
   <DockPanel Margin='10'>
     <DockPanel DockPanel.Dock='Top' Margin='0,0,0,8'>
       <Image Name='imgLogo' Width='36' Height='36' Margin='0,0,8,0' FlowDirection='LeftToRight'/>
       <Button Name='btnFolder' Content='اختر المجلد' Padding='14,6' Margin='0,0,8,0'/>
       <Button Name='btnRefresh' DockPanel.Dock='Right' Content='تحديث القائمة' Padding='14,6' Margin='8,0,0,0'/>
       <Button Name='btnUpdate' DockPanel.Dock='Right' Content='تحديث البرنامج' Padding='10,6' Margin='8,0,0,0'/>
+      <Button Name='btnFfmpeg' DockPanel.Dock='Right' Content='تفعيل كل الصيغ' Padding='10,6' Margin='8,0,0,0'/>
       <CheckBox Name='chkTop' DockPanel.Dock='Right' Content='فوق كل النوافذ' Foreground='White' VerticalAlignment='Center' Margin='8,0,0,0'/>
       <TextBox Name='txtSearch' Padding='6' ToolTip='ابحث باسم الملف أو المجلد'/>
     </DockPanel>
@@ -108,6 +109,9 @@ class App
         On((object)Find("btnRefresh"), "Click", (s, e) => ReadFolder());
         On((object)Find("btnUpdate"), "Click", (s, e) => Update());
         try { File.Delete(Application.ExecutablePath + ".old"); } catch { }
+        btnFfmpeg = Find("btnFfmpeg");
+        ShowFfmpegButton();
+        On((object)btnFfmpeg, "Click", (s, e) => InstallFfmpeg());
         On((object)btnPrev, "Click", (s, e) => { page--; ShowPage(); });
         On((object)btnNext, "Click", (s, e) => { page++; ShowPage(); });
         On((object)chkTop, "Click", (s, e) => { window.Topmost = (bool)chkTop.IsChecked; });
@@ -124,7 +128,7 @@ class App
             e.Handled = true;
             if (d != null) SetFolder(d);
         });
-        On((object)window, "Closed", (s, e) => Clear());
+        On((object)window, "Closed", (s, e) => { Clear(); StopConverting(); });
 
         try { folder = File.ReadAllText(Path.Combine(settingsDir, "folder.txt")).Trim(); } catch { }
         ReadFolder();
@@ -159,6 +163,155 @@ class App
             window.Close();
         }
         catch (Exception ex) { MessageBox.Show("ما قدرت أحدّث:\n" + ex.Message, "عارض الانميشن"); }
+    }
+
+    // ---- previews for formats Windows cannot play ----
+    const string FfmpegUrl = "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip";
+    const string FfmpegSha256 = "b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd";
+    static string FfmpegPath = Path.Combine(settingsDir, "ffmpeg.exe");
+    static dynamic btnFfmpeg;
+    static bool asked, installing, working, closing;
+    static System.Diagnostics.Process running;
+    static readonly Queue<KeyValuePair<string[], Action<string>>> jobs = new Queue<KeyValuePair<string[], Action<string>>>();
+
+    static void ShowFfmpegButton() { Set((object)btnFfmpeg, "Visibility", File.Exists(FfmpegPath) ? "Collapsed" : "Visible"); }
+
+    static void Ui(Action action) { window.Dispatcher.BeginInvoke((Delegate)action, new object[0]); }
+
+    static void InstallFfmpeg()
+    {
+        if (installing || File.Exists(FfmpegPath)) return;
+        if (MessageBox.Show("عشان تنعرض كل صيغ الفيديو، البرنامج يحتاج أداة FFmpeg المجانية.\n" +
+            "بينزّلها مرة وحدة (حوالي 115 ميجا) من:\ngithub.com/GyanD/codexffmpeg\n\nأنزّلها الحين؟",
+            "عارض الانميشن", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        installing = true;
+        btnFfmpeg.IsEnabled = false;
+        System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+        Directory.CreateDirectory(settingsDir);
+        string zip = Path.Combine(settingsDir, "ffmpeg.zip");
+        var web = new System.Net.WebClient();
+        int last = -1;
+        web.DownloadProgressChanged += (s, e) =>
+        {
+            int p = e.ProgressPercentage;
+            if (p != last) { last = p; Ui(() => lblInfo.Text = "جاري تنزيل FFmpeg... " + p + "%"); }
+        };
+        web.DownloadFileCompleted += (s, e) =>
+        {
+            string error = null;
+            try
+            {
+                if (e.Error != null) throw e.Error;
+                using (var stream = File.OpenRead(zip))
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                    if (BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant() != FfmpegSha256)
+                        throw new InvalidDataException("الملف المنزّل ما طابق البصمة المتوقعة.");
+                Extract(zip, FfmpegPath);
+            }
+            catch (Exception ex) { error = ex.Message; }
+            try { File.Delete(zip); } catch { }
+            web.Dispose();
+            Ui(() =>
+            {
+                installing = false;
+                btnFfmpeg.IsEnabled = true;
+                ShowFfmpegButton();
+                ShowPage();
+                if (error != null) MessageBox.Show("ما قدرت أنزّل FFmpeg:\n" + error, "عارض الانميشن");
+            });
+        };
+        web.DownloadFileAsync(new Uri(FfmpegUrl), zip);
+    }
+
+    static void Extract(string zip, string target)
+    {
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(zip))
+        {
+            var entry = archive.Entries.First(x => x.FullName.EndsWith("/bin/ffmpeg.exe"));
+            System.IO.Compression.ZipFileExtensions.ExtractToFile(entry, target + ".tmp", true);
+        }
+        File.Move(target + ".tmp", target);
+    }
+
+    static string PreviewPath(string file)
+    {
+        var info = new FileInfo(file);
+        string key = file.ToLowerInvariant() + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
+        using (var sha = System.Security.Cryptography.SHA1.Create())
+            return Path.Combine(settingsDir, "cache",
+                BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(key))).Replace("-", "") + ".mp4");
+    }
+
+    static void Enqueue(string file, string preview, Action<string> done)
+    {
+        lock (jobs)
+        {
+            jobs.Enqueue(new KeyValuePair<string[], Action<string>>(new[] { file, preview }, done));
+            if (working) return;
+            working = true;
+        }
+        new System.Threading.Thread(Work) { IsBackground = true }.Start();
+    }
+
+    static void Work()
+    {
+        while (true)
+        {
+            KeyValuePair<string[], Action<string>> job;
+            lock (jobs)
+            {
+                if (jobs.Count == 0 || closing) { working = false; return; }
+                job = jobs.Dequeue();
+            }
+            string error;
+            try { error = Convert(job.Key[0], job.Key[1]); }
+            catch (Exception ex) { error = ex.Message; }
+            if (!closing) { var done = job.Value; Ui(() => done(error)); }
+        }
+    }
+
+    // Small H.264 copy for display only; transparency is drawn over grey. The original is never changed.
+    static string Convert(string file, string preview)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(preview));
+        string temp = preview + ".part.mp4";
+        string error = null;
+        bool webm = Path.GetExtension(file).ToLowerInvariant() == ".webm";
+        // The libvpx decoder keeps WebM transparency; fall back to the default decoder for other codecs.
+        foreach (string decoder in webm ? new[] { "-c:v libvpx-vp9 ", "" } : new[] { "" })
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(FfmpegPath,
+                "-y -nostdin -v error " + decoder + "-i \"" + file + "\" -t 15 -an -filter_complex " +
+                "\"[0:v:0]scale=360:-2,format=rgba,split[a][b];[a]drawbox=c=0x55555F:t=fill:replace=1[bg];" +
+                "[bg][b]overlay=format=auto,format=yuv420p\" -c:v libx264 -preset veryfast -crf 26 \"" + temp + "\"")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+            var log = new System.Text.StringBuilder();
+            using (var process = new System.Diagnostics.Process { StartInfo = start })
+            {
+                process.ErrorDataReceived += (s, e) => { if (e.Data != null && log.Length < 600) log.AppendLine(e.Data); };
+                process.Start();
+                running = process;
+                process.BeginErrorReadLine();
+                if (!process.WaitForExit(120000)) { process.Kill(); log.AppendLine("timeout"); }
+                process.WaitForExit();
+                running = null;
+                if (process.ExitCode == 0 && File.Exists(temp))
+                {
+                    File.Delete(preview);
+                    File.Move(temp, preview);
+                    return null;
+                }
+            }
+            error = log.ToString().Trim();
+            try { File.Delete(temp); } catch { }
+        }
+        return string.IsNullOrEmpty(error) ? "FFmpeg failed" : error;
+    }
+
+    static void StopConverting()
+    {
+        closing = true;
+        try { var p = running; if (p != null) p.Kill(); } catch { }
     }
 
     static dynamic Find(string name) { return window.FindName(name); }
@@ -219,6 +372,7 @@ class App
     static void ShowPage()
     {
         Clear();
+        lock (jobs) jobs.Clear();
         int pages = Math.Max(1, (shown.Count + PageSize - 1) / PageSize);
         page = Math.Min(Math.Max(0, page), pages - 1);
         foreach (string f in shown.Skip(page * PageSize).Take(PageSize)) gallery.Children.Add((dynamic)Card(f));
@@ -274,11 +428,35 @@ class App
             Set((object)media, "UnloadedBehavior", "Close");
             Set((object)media, "Stretch", "Uniform");
             media.IsMuted = true;
-            On((object)media, "MediaEnded", (s, e) => { s.Position = TimeSpan.FromMilliseconds(1); s.Play(); });
-            On((object)media, "MediaFailed", (s, e) => { name.Text = "(تعذر العرض) " + Path.GetFileName(file); });
             box.Children.Add(media);
-            media.Source = new Uri(file);
-            media.Play();
+
+            string title = Path.GetFileName(file), preview = PreviewPath(file);
+            bool converted = File.Exists(preview);
+            Action<string> play = path => { media.Source = new Uri(path); media.Play(); };
+            Action convert = () =>
+            {
+                converted = true;
+                name.Text = "جاري التجهيز... " + title;
+                Enqueue(file, preview, error =>
+                {
+                    if (error == null) { name.Text = title; play(preview); }
+                    else { name.Text = "(تعذر العرض) " + title; card.ToolTip = title + "\n" + error; }
+                });
+            };
+            On((object)media, "MediaEnded", (s, e) => { s.Position = TimeSpan.FromMilliseconds(1); s.Play(); });
+            On((object)media, "MediaFailed", (s, e) =>
+            {
+                if (!converted && File.Exists(FfmpegPath)) { convert(); return; }
+                name.Text = "(تعذر العرض) " + title;
+                if (!File.Exists(FfmpegPath) && !asked)
+                {
+                    asked = true;
+                    window.Dispatcher.BeginInvoke((Delegate)new Action(InstallFfmpeg), new object[0]);
+                }
+            });
+            if (converted) play(preview);
+            else if ((ext == ".mov" || ext == ".webm") && File.Exists(FfmpegPath)) convert();
+            else play(file);
         }
 
         stack.Children.Add(box);

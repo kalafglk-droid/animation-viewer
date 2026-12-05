@@ -9,3 +9,7 @@
 ## للتطوير
 - البناء: `sh build.sh` (يحتاج Mono).
 - عند كل إصدار: ارفع رقم `AssemblyVersion` في `App.cs`، وابنِ، واكتب نفس الرقم في `dist/version.txt`.
+
+## صيغ الفيديو
+الصيغ اللي ما يعرفها ويندوز يسوي لها البرنامج معاينة صغيرة بأداة [FFmpeg](https://ffmpeg.org)
+(بناء [gyan.dev](https://github.com/GyanD/codexffmpeg)، رخصة GPL)، وينزّلها بعد موافقتك. الملف الأصلي ما يتغير.
