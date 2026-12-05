@@ -8,18 +8,42 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Animation Viewer")]
 [assembly: AssemblyProduct("Animation Viewer")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 
 // WPF is part of Windows' .NET Framework and is loaded at run time.
 class App
 {
     const string Token = ", Version=4.0.0.0, Culture=neutral, PublicKeyToken=31bf3856ad364e35";
     static Assembly Framework, Core;
-    static dynamic window, galleryAnim, galleryImg, txtSearch, lblInfo, sldSize, chkTop, scroll;
+    static dynamic window, txtSearch, lblInfo, sldSize, chkTop, scroll;
     static string folder;
     static List<string> all = new List<string>(), shown = new List<string>();
     static readonly List<Item> items = new List<Item>();
-    static bool dirty, animClosed, imgClosed;
+    static bool dirty;
+    static string selected = "all";
+    static Item sound;
+    static readonly HashSet<string> closed = new HashSet<string>();
+    static readonly HashSet<string> favorites = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    enum Kind { Video, Picture, Audio, Font, Lut }
+
+    // key, title, folder name, words that put a file in the section
+    static readonly string[][] categories = {
+        new[] { "anim", "الأنيميشن", "انميشن", "" },
+        new[] { "image", "الصور", "صور", "" },
+        new[] { "sticker", "الستيكرات", "ستيكرات", "sticker,emoji,ستيكر,ملصق,ايموجي" },
+        new[] { "transition", "الانتقالات", "انتقالات", "transition,انتقال" },
+        new[] { "overlay", "المؤثرات", "مؤثرات", "overlay,effect,vfx,مؤثرات,تأثير,فلتر" },
+        new[] { "green", "الكروما", "كروما", "green screen,greenscreen,chroma,كروما,شاشة خضراء" },
+        new[] { "background", "الخلفيات", "خلفيات", "background,backdrop,خلفي" },
+        new[] { "sfx", "المؤثرات الصوتية", "مؤثرات صوتية", "" },
+        new[] { "music", "الموسيقى", "موسيقى", "music,song,موسيقى,موسيقا,اغاني,أغاني" },
+        new[] { "font", "الخطوط", "خطوط", "" },
+        new[] { "lut", "فلاتر الألوان LUT", "فلاتر الوان", "" },
+    };
+    static string[] audioExtensions = { ".mp3", ".wav", ".m4a", ".aac", ".wma", ".ogg", ".flac" };
+    static string[] fontExtensions = { ".ttf", ".otf" };
+    static string[] lutExtensions = { ".cube", ".3dl" };
     static object timer;
     const int MaxPlaying = 36;
 
@@ -27,10 +51,13 @@ class App
     {
         public string File, Error;
         public object Card, Box, Status, View;
-        public bool IsImage, Converting, NeedsPreview;
+        public bool Converting, NeedsPreview;
+        public Kind Kind;
+        public string Category;
     }
     static dynamic dragStart;
-    static string[] extensions = { ".mp4", ".mov", ".webm", ".wmv", ".avi", ".mkv", ".m4v", ".flv", ".mpg", ".mpeg", ".gif", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".ico" };
+    static string[] extensions = { ".mp4", ".mov", ".webm", ".wmv", ".avi", ".mkv", ".m4v", ".flv", ".mpg", ".mpeg", ".gif", ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".ico",
+        ".mp3", ".wav", ".m4a", ".aac", ".wma", ".ogg", ".flac", ".ttf", ".otf", ".cube", ".3dl" };
     static string[] imageExtensions = { ".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".ico" };
     static string settingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AnimationViewer");
 
@@ -118,25 +145,48 @@ class App
     </Style>
   </Window.Resources>
   <DockPanel Margin='14'>
+    <WrapPanel Name='toolbar' DockPanel.Dock='Top' Margin='0,-6,0,8'>
+      <WrapPanel.Resources>
+        <Style TargetType='Button'>
+          <Setter Property='Background' Value='#22222D'/>
+          <Setter Property='Foreground' Value='#ECECF4'/>
+          <Setter Property='FontSize' Value='11'/>
+          <Setter Property='Padding' Value='9,3'/>
+          <Setter Property='Margin' Value='0,0,5,4'/>
+          <Setter Property='Cursor' Value='Hand'/>
+          <Setter Property='Template'><Setter.Value>
+            <ControlTemplate TargetType='Button'>
+              <Border x:Name='b' CornerRadius='7' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'>
+                <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+              </Border>
+              <ControlTemplate.Triggers>
+                <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.82'/></Trigger>
+                <Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.35'/></Trigger>
+              </ControlTemplate.Triggers>
+            </ControlTemplate>
+          </Setter.Value></Setter>
+        </Style>
+      </WrapPanel.Resources>
+      <Button Name='btnFolder' Content='اختر المجلد'/>
+      <Button Name='btnRefresh' Content='تحديث القائمة'/>
+      <Button Name='btnMake' Content='جهّز مجلدات الأقسام'/>
+      <Button Name='btnCapCut' Content='وضع كب كت'/>
+      <Button Name='btnFfmpeg' Content='تفعيل كل الصيغ'/>
+      <Button Name='btnUpdate' Content='تحديث البرنامج'/>
+      <CheckBox Name='chkTop' Content='فوق كل النوافذ' Foreground='#ECECF4' FontSize='11' VerticalAlignment='Center' Margin='4,0,0,4'/>
+    </WrapPanel>
     <DockPanel DockPanel.Dock='Top' Margin='0,0,0,10'>
-      <Image Name='imgLogo' Width='40' Height='40' Margin='0,0,10,0' FlowDirection='LeftToRight'/>
+      <Image Name='imgLogo' Width='34' Height='34' Margin='0,0,10,0' FlowDirection='LeftToRight'/>
       <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
-        <Button Name='btnLibrary' Content='الملحقات' Margin='0,0,6,0'/>
-        <Button Name='btnNews' Content='الجديد'/>
+        <Button Name='btnLibrary' Content='الملحقات' Margin='0,0,6,0' Padding='12,5'/>
+        <Button Name='btnNews' Content='الجديد' Padding='12,5'/>
       </StackPanel>
       <StackPanel VerticalAlignment='Center'>
-        <TextBlock Text='عارض الانميشن' FontSize='17' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
+        <TextBlock Text='عارض الانميشن' FontSize='16' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
         <TextBlock Name='lblVersion' Foreground='#8A8AA0' FontSize='11'/>
       </StackPanel>
     </DockPanel>
-    <WrapPanel DockPanel.Dock='Top'>
-      <Button Name='btnFolder' Content='اختر المجلد' Margin='0,0,8,8'/>
-      <Button Name='btnRefresh' Content='تحديث القائمة' Margin='0,0,8,8'/>
-      <Button Name='btnCapCut' Content='وضع كب كت' Margin='0,0,8,8'/>
-      <Button Name='btnFfmpeg' Content='تفعيل كل الصيغ' Margin='0,0,8,8'/>
-      <Button Name='btnUpdate' Content='تحديث البرنامج' Margin='0,0,8,8'/>
-      <CheckBox Name='chkTop' Content='فوق كل النوافذ' Foreground='#ECECF4' VerticalAlignment='Center' Margin='0,0,0,8'/>
-    </WrapPanel>
+    <WrapPanel Name='chips' DockPanel.Dock='Top' Margin='0,0,0,2'/>
     <Grid Name='searchRow' DockPanel.Dock='Top' Margin='0,0,0,8'>
       <TextBox Name='txtSearch'/>
       <TextBlock Name='lblHint' Text='ابحث باسم الملف أو المجلد' Foreground='#6F6F86' Margin='14,0' VerticalAlignment='Center' IsHitTestVisible='False'/>
@@ -147,12 +197,7 @@ class App
     </DockPanel>
     <Grid>
       <ScrollViewer Name='scroll' FlowDirection='LeftToRight' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
-        <StackPanel FlowDirection='RightToLeft' Margin='0,0,6,0'>
-          <Button Name='hdrAnim' HorizontalAlignment='Stretch' Margin='0,0,0,6'/>
-          <WrapPanel Name='galleryAnim' Margin='0,0,0,10'/>
-          <Button Name='hdrImg' HorizontalAlignment='Stretch' Margin='0,0,0,6'/>
-          <WrapPanel Name='galleryImg'/>
-        </StackPanel>
+        <StackPanel Name='sections' FlowDirection='RightToLeft' Margin='0,0,6,0'/>
       </ScrollViewer>
       <ScrollViewer Name='newsScroll' Visibility='Collapsed' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
         <StackPanel Name='news'/>
@@ -231,7 +276,7 @@ class App
 
     static void ShowTab(bool showNews)
     {
-        foreach (string n in new[] { "scroll", "searchRow", "bottomBar" }) Set((object)Find(n), "Visibility", showNews ? "Collapsed" : "Visible");
+        foreach (string n in new[] { "scroll", "searchRow", "bottomBar", "chips" }) Set((object)Find(n), "Visibility", showNews ? "Collapsed" : "Visible");
         Set((object)Find("newsScroll"), "Visibility", showNews ? "Visible" : "Collapsed");
         Set((object)Find("btnNews"), "Background", showNews ? Accent : Plain);
         Set((object)Find("btnLibrary"), "Background", showNews ? Plain : Accent);
@@ -307,7 +352,7 @@ class App
         Framework = Assembly.Load("PresentationFramework" + Token);
         Core = Assembly.Load("PresentationCore" + Token);
         window = MainWindow();
-        galleryAnim = Find("galleryAnim"); galleryImg = Find("galleryImg"); txtSearch = Find("txtSearch"); lblInfo = Find("lblInfo"); sldSize = Find("sldSize");
+        txtSearch = Find("txtSearch"); lblInfo = Find("lblInfo"); sldSize = Find("sldSize");
         chkTop = Find("chkTop"); scroll = Find("scroll");
         window.Icon = (dynamic)Picture("logo.ico");
         dynamic logo = Find("imgLogo");
@@ -332,8 +377,8 @@ class App
         btnFfmpeg = Find("btnFfmpeg");
         ShowFfmpegButton();
         On((object)btnFfmpeg, "Click", (s, e) => InstallFfmpeg());
-        On((object)Find("hdrAnim"), "Click", (s, e) => { animClosed = !animClosed; Sections(); });
-        On((object)Find("hdrImg"), "Click", (s, e) => { imgClosed = !imgClosed; Sections(); });
+        On((object)Find("btnMake"), "Click", (s, e) => MakeFolders());
+        LoadFavorites();
         On((object)scroll, "ScrollChanged", (s, e) => dirty = true);
         Hints();
         StartTimer();
@@ -663,36 +708,161 @@ class App
     {
         foreach (Item item in items) Unload(item);
         items.Clear();
-        galleryAnim.Children.Clear();
-        galleryImg.Children.Clear();
+        ((dynamic)Find("sections")).Children.Clear();
     }
 
-    // Every file gets a card; only the cards on screen load their picture or video.
+    static Kind KindOf(string file)
+    {
+        string ext = Path.GetExtension(file).ToLowerInvariant();
+        if (imageExtensions.Contains(ext)) return Kind.Picture;
+        if (audioExtensions.Contains(ext)) return Kind.Audio;
+        if (fontExtensions.Contains(ext)) return Kind.Font;
+        if (lutExtensions.Contains(ext)) return Kind.Lut;
+        return Kind.Video;
+    }
+
+    // The nearest folder (or file) name that mentions a section wins; otherwise the file type decides.
+    static string CategoryOf(string file, string root)
+    {
+        Kind kind = KindOf(file);
+        if (kind == Kind.Font) return "font";
+        if (kind == Kind.Lut) return "lut";
+        string relative = (Path.GetFileName(root.TrimEnd('\\', '/')) + "/" + file.Substring(root.Length)).ToLowerInvariant();
+        string[] parts = relative.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+        for (int i = parts.Length - 1; i >= 0; i--)
+        {
+            if (kind == Kind.Audio)
+            {
+                if (Mentions(parts[i], "music")) return "music";
+                if (parts[i].Contains("صوتي") || parts[i].Contains("sfx")) return "sfx";
+                continue;
+            }
+            foreach (string key in new[] { "sticker", "transition", "green", "background", "overlay" })
+                if (Mentions(parts[i], key)) return key;
+        }
+        return kind == Kind.Audio ? "sfx" : kind == Kind.Picture ? "image" : "anim";
+    }
+
+    static bool Mentions(string text, string key)
+    {
+        return categories.First(c => c[0] == key)[3].Split(',').Any(text.Contains);
+    }
+
     static void ShowPage()
     {
         Clear();
         lock (jobs) jobs.Clear();
-        foreach (string f in shown)
+        var found = folder == null ? new List<Item>() : shown.Select(f => new Item { File = f, Kind = KindOf(f), Category = CategoryOf(f, folder) }).ToList();
+        Chips(found);
+        dynamic sections = Find("sections");
+        foreach (string[] category in categories)
         {
-            var item = new Item { File = f, IsImage = imageExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()) };
-            item.Card = Card(item);
-            items.Add(item);
-            (item.IsImage ? galleryImg : galleryAnim).Children.Add((dynamic)item.Card);
+            string key = category[0];
+            if (selected != "all" && selected != "favorite" && selected != key) continue;
+            var members = found.Where(i => i.Category == key && (selected != "favorite" || favorites.Contains(i.File))).ToList();
+            if (members.Count == 0) continue;
+            dynamic header = New(Framework, "System.Windows.Controls.Button");
+            dynamic panel = New(Framework, "System.Windows.Controls.WrapPanel");
+            Set((object)header, "Margin", "0,4,0,6"); Set((object)panel, "Margin", "0,0,0,8");
+            Action label = () =>
+            {
+                header.Content = (closed.Contains(key) ? "◂" : "▾") + "  " + category[1] + " (" + members.Count + ")";
+                Set((object)panel, "Visibility", closed.Contains(key) ? "Collapsed" : "Visible");
+                dirty = true;
+            };
+            label();
+            On((object)header, "Click", (s, e) => { if (!closed.Remove(key)) closed.Add(key); label(); });
+            sections.Children.Add(header);
+            sections.Children.Add(panel);
+            foreach (Item item in members)
+            {
+                item.Card = Card(item);
+                items.Add(item);
+                panel.Children.Add((dynamic)item.Card);
+            }
         }
-        lblInfo.Text = folder == null ? "ارمِ مجلد الملحقات هنا، أو اضغط \"اختر المجلد\"" : "عدد الملفات: " + shown.Count;
-        Sections();
+        if (items.Count == 0)
+        {
+            string[] current = categories.FirstOrDefault(c => c[0] == selected);
+            dynamic empty = Text(folder == null ? "ارمِ مجلد الملحقات هنا، أو اضغط \"اختر المجلد\""
+                : selected == "favorite" ? "ما فيه مفضلة. اضغط بالزر اليمين على أي ملف عشان تضيفه."
+                : current != null ? "القسم فاضي. حط ملفاته في مجلد اسمه \"" + current[2] + "\" داخل مجلد الملحقات."
+                : "ما فيه ملفات.", "#A9A9BD", "14");
+            Set((object)empty, "TextAlignment", "Center"); Set((object)empty, "Margin", "10,40");
+            sections.Children.Add(empty);
+        }
+        lblInfo.Text = folder == null ? "" : "عدد الملفات: " + items.Count;
+        dirty = true;
         scroll.ScrollToTop();
     }
 
-    static void Sections()
+    static void Chips(List<Item> found)
     {
-        int images = items.Count(i => i.IsImage);
-        Find("hdrAnim").Content = (animClosed ? "◂" : "▾") + "  الأنيميشن (" + (items.Count - images) + ")";
-        Find("hdrImg").Content = (imgClosed ? "◂" : "▾") + "  الصور (" + images + ")";
-        Set((object)galleryAnim, "Visibility", animClosed ? "Collapsed" : "Visible");
-        Set((object)galleryImg, "Visibility", imgClosed ? "Collapsed" : "Visible");
-        dirty = true;
+        dynamic chips = Find("chips");
+        chips.Children.Clear();
+        var all = new List<string[]> { new[] { "all", "الكل" }, new[] { "favorite", "★ المفضلة" } };
+        all.AddRange(categories);
+        foreach (string[] category in all)
+        {
+            string key = category[0];
+            int count = key == "all" ? found.Count : key == "favorite" ? found.Count(i => favorites.Contains(i.File)) : found.Count(i => i.Category == key);
+            dynamic chip = New(Framework, "System.Windows.Controls.Button");
+            chip.Content = category[1] + "  " + count;
+            Set((object)chip, "Margin", "0,0,6,6"); Set((object)chip, "Padding", "11,6");
+            Set((object)chip, "Background", key == selected ? Accent : Plain);
+            // Rebuild after the click is over, since it replaces the button that was clicked.
+            On((object)chip, "Click", (s, e) => { selected = key; Ui(ShowPage); });
+            chips.Children.Add(chip);
+        }
     }
+
+    static void MakeFolders()
+    {
+        if (folder == null) { Ask("اختر مجلد الملحقات أول.", null, false); return; }
+        if (!Ask("أسوي داخل مجلد الملحقات مجلد فاضي لكل قسم؟ ملفاتك الحالية ما تتحرك.", folder, true)) return;
+        try
+        {
+            foreach (string[] c in categories) Directory.CreateDirectory(Path.Combine(folder, c[2]));
+            System.Diagnostics.Process.Start("explorer.exe", "\"" + folder + "\"");
+        }
+        catch (Exception ex) { Ask("ما قدرت أسوي المجلدات.", ex.Message, false); }
+    }
+
+    static void LoadFavorites()
+    {
+        try { foreach (string line in File.ReadAllLines(Path.Combine(settingsDir, "favorites.txt"))) favorites.Add(line); } catch { }
+    }
+
+    static void ToggleFavorite(Item item)
+    {
+        if (!favorites.Remove(item.File)) favorites.Add(item.File);
+        try { Directory.CreateDirectory(settingsDir); File.WriteAllLines(Path.Combine(settingsDir, "favorites.txt"), favorites.ToArray()); } catch { }
+        double offset = scroll.VerticalOffset;
+        ShowPage();
+        scroll.ScrollToVerticalOffset(offset);
+    }
+
+    static void PlaySound(Item item)
+    {
+        bool same = sound == item && item.View != null;
+        Item previous = sound;
+        if (previous != null) { Unload(previous); ((dynamic)previous.Status).Text = Icon(previous.Kind); sound = null; }
+        if (same) return;
+        dynamic media = New(Framework, "System.Windows.Controls.MediaElement");
+        Set((object)media, "LoadedBehavior", "Manual");
+        Set((object)media, "Width", "1"); Set((object)media, "Height", "1");
+        dynamic status = item.Status;
+        On((object)media, "MediaEnded", (s, e) => { if (sound == item) PlaySound(item); });
+        On((object)media, "MediaFailed", (s, e) => { status.Text = "ما يتشغل هنا، بس تقدر تسحبه"; });
+        ((dynamic)item.Box).Children.Insert(0, media);
+        item.View = (object)media;
+        sound = item;
+        status.Text = "■";
+        media.Source = new Uri(item.File);
+        media.Play();
+    }
+
+    static string Icon(Kind kind) { return kind == Kind.Audio ? "♪  ▶" : kind == Kind.Lut ? "LUT" : ""; }
 
     static void StartTimer()
     {
@@ -733,7 +903,8 @@ class App
                 double y = point.Y;
                 near = y + (double)card.ActualHeight > -150 && y < height + 150;
             }
-            if (near && (item.IsImage || playing++ < MaxPlaying)) wanted.Add(item);
+            if (item.Kind == Kind.Audio) { if (!(bool)card.IsVisible && item == sound) PlaySound(item); continue; }
+            if (near && (item.Kind != Kind.Video || playing++ < MaxPlaying)) wanted.Add(item);
             else others.Add(item);
         }
         foreach (Item item in others) Unload(item);
@@ -752,18 +923,31 @@ class App
         if (item.View == null) return;
         dynamic view = item.View;
         item.View = null;
-        if (!item.IsImage) view.Close();
+        if (((object)view).GetType().Name == "MediaElement") view.Close();
+        if (sound == item) sound = null;
         ((dynamic)item.Box).Children.Remove(view);
     }
 
     static void Load(Item item)
     {
-        if (item.View != null) return;
+        if (item.View != null || item.Kind == Kind.Audio || item.Kind == Kind.Lut) return;
         dynamic box = item.Box, status = item.Status;
         if (item.Error != null) { status.Text = "تعذر العرض"; return; }
         try
         {
-            if (item.IsImage)
+            if (item.Kind == Kind.Font)
+            {
+                dynamic sample = Text("أبجد هوز\nAbc 123", "White", "20");
+                Set((object)sample, "TextAlignment", "Center"); Set((object)sample, "VerticalAlignment", "Center");
+                var families = (System.Collections.IEnumerable)Core.GetType("System.Windows.Media.Fonts", true)
+                    .GetMethod("GetFontFamilies", new[] { typeof(string) }).Invoke(null, new object[] { item.File });
+                foreach (dynamic family in families) { sample.FontFamily = family; break; }
+                box.Children.Insert(0, sample);
+                item.View = (object)sample;
+                return;
+            }
+
+            if (item.Kind == Kind.Picture)
             {
                 dynamic image = New(Framework, "System.Windows.Controls.Image");
                 dynamic bmp = New(Core, "System.Windows.Media.Imaging.BitmapImage");
@@ -855,8 +1039,7 @@ class App
         Hint("btnNews", "وش تغيّر في كل إصدار");
         Hint("txtSearch", "اكتب جزء من اسم الملف أو المجلد");
         Hint("sldSize", "يكبّر ويصغّر المعاينات");
-        Hint("hdrAnim", "اضغط لإخفاء أو إظهار قسم الأنيميشن");
-        Hint("hdrImg", "اضغط لإخفاء أو إظهار قسم الصور");
+        Hint("btnMake", "يسوي مجلد لكل قسم داخل مجلد الملحقات، عشان ترتب ملفاتك");
     }
 
     static object Card(Item item)
@@ -871,12 +1054,12 @@ class App
         Set((object)box, "Background", "#55555F"); Set((object)box, "FlowDirection", "LeftToRight");
         Set((object)name, "Foreground", "#D5D5E2");
         Set((object)name, "TextTrimming", "CharacterEllipsis"); Set((object)name, "Margin", "2,6,2,0");
-        name.Text = Path.GetFileName(file);
-        Direction((object)name, name.Text);
-        dynamic status = Text("", "White", "12");
+        name.Text = (favorites.Contains(file) ? "★ " : "") + Path.GetFileName(file);
+        Direction((object)name, Path.GetFileName(file));
+        dynamic status = Text(Icon(item.Kind), "White", item.Kind == Kind.Audio || item.Kind == Kind.Lut ? "22" : "12");
         Set((object)status, "FlowDirection", "RightToLeft"); Set((object)status, "TextAlignment", "Center");
         Set((object)status, "VerticalAlignment", "Center"); Set((object)status, "Margin", "6");
-        Tip((object)card, Path.GetFileName(file), "اسحبها لكب كت، أو اضغط مرتين لفتح مكانها");
+        Tip((object)card, Path.GetFileName(file), (item.Kind == Kind.Audio ? "اضغط للتشغيل، واسحبها لكب كت" : item.Kind == Kind.Font ? "اضغط مرتين لفتح مكان الخط وتثبيته" : "اسحبها لكب كت، أو اضغط مرتين لفتح مكانها") + "\nالزر اليمين: إضافة أو إزالة من المفضلة");
         box.Children.Add(status);
         item.Box = (object)box;
         item.Status = (object)status;
@@ -895,6 +1078,13 @@ class App
             }
             else dragStart = e.GetPosition(window);
         });
+        On((object)card, "PreviewMouseLeftButtonUp", (s, e) =>
+        {
+            bool click = (object)dragStart != null;
+            dragStart = null;
+            if (click && item.Kind == Kind.Audio) PlaySound(item);
+        });
+        On((object)card, "MouseRightButtonUp", (s, e) => { e.Handled = true; Ui(() => ToggleFavorite(item)); });
         On((object)card, "PreviewMouseMove", (s, e) =>
         {
             if (e.LeftButton.ToString() != "Pressed" || (object)dragStart == null) return;
