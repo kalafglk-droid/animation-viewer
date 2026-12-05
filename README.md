@@ -4,11 +4,11 @@
 
 ## التنزيل
 نزّل [AnimationViewer.exe](https://github.com/kalafglk-droid/animation-viewer/raw/main/dist/AnimationViewer.exe).
-بعدها حدّث من داخل البرنامج بزر **تحديث البرنامج**.
+الرابط يعطيك دايماً آخر نسخة. وبعدها تحدّث من داخل البرنامج بزر **تحديث البرنامج**.
 
 ## للتطوير
 - البناء: `sh build.sh` (يحتاج Mono).
-- عند كل إصدار: ارفع رقم `AssemblyVersion` في `App.cs`، وابنِ، واكتب نفس الرقم في `dist/version.txt`.
+- عند كل إصدار: ارفع رقم `AssemblyVersion` في `App.cs`، وابنِ، واكتب نفس الرقم في `dist/version.txt`، وأضف الجديد أول `CHANGELOG.txt`.
 
 ## صيغ الفيديو
 الصيغ اللي ما يعرفها ويندوز يسوي لها البرنامج معاينة صغيرة بأداة [FFmpeg](https://ffmpeg.org)

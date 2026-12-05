@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Animation Viewer")]
 [assembly: AssemblyProduct("Animation Viewer")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 // WPF is part of Windows' .NET Framework and is loaded at run time.
 class App
@@ -58,29 +58,230 @@ class App
     }
 
     const string Xaml = @"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-  xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Title='عارض الانميشن' Width='900' Height='650'
-  MinWidth='780' MinHeight='400' Background='#16161A' FlowDirection='RightToLeft' WindowStartupLocation='CenterScreen' AllowDrop='True'>
-  <DockPanel Margin='10'>
-    <DockPanel DockPanel.Dock='Top' Margin='0,0,0,8'>
-      <Image Name='imgLogo' Width='36' Height='36' Margin='0,0,8,0' FlowDirection='LeftToRight'/>
-      <Button Name='btnFolder' Content='اختر المجلد' Padding='14,6' Margin='0,0,8,0'/>
-      <Button Name='btnRefresh' DockPanel.Dock='Right' Content='تحديث القائمة' Padding='14,6' Margin='8,0,0,0'/>
-      <Button Name='btnUpdate' DockPanel.Dock='Right' Content='تحديث البرنامج' Padding='10,6' Margin='8,0,0,0'/>
-      <Button Name='btnFfmpeg' DockPanel.Dock='Right' Content='تفعيل كل الصيغ' Padding='10,6' Margin='8,0,0,0'/>
-      <CheckBox Name='chkTop' DockPanel.Dock='Right' Content='فوق كل النوافذ' Foreground='White' VerticalAlignment='Center' Margin='8,0,0,0'/>
-      <TextBox Name='txtSearch' Padding='6' ToolTip='ابحث باسم الملف أو المجلد'/>
+  xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Title='عارض الانميشن' Width='960' Height='680'
+  MinWidth='380' MinHeight='420' Background='#0F0F14' Foreground='#ECECF4' FontFamily='Segoe UI' FontSize='13'
+  FlowDirection='RightToLeft' Language='ar-JO' UseLayoutRounding='True' WindowStartupLocation='CenterScreen' AllowDrop='True'>
+  <Window.Resources>
+    <Style TargetType='Button'>
+      <Setter Property='Background' Value='#22222D'/>
+      <Setter Property='Foreground' Value='#ECECF4'/>
+      <Setter Property='Padding' Value='14,8'/>
+      <Setter Property='Cursor' Value='Hand'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='Button'>
+          <Border x:Name='b' CornerRadius='10' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.82'/></Trigger>
+            <Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Opacity' Value='0.65'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='b' Property='Opacity' Value='0.35'/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType='TextBox'>
+      <Setter Property='Foreground' Value='#ECECF4'/>
+      <Setter Property='CaretBrush' Value='#ECECF4'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='TextBox'>
+          <Border CornerRadius='10' Background='#1A1A23' BorderBrush='#2E2E3C' BorderThickness='1' Padding='10,7'>
+            <ScrollViewer x:Name='PART_ContentHost'/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+    <Style TargetType='ScrollBar'>
+      <Setter Property='Width' Value='8'/>
+      <Setter Property='MinWidth' Value='8'/>
+      <Setter Property='Template'><Setter.Value>
+        <ControlTemplate TargetType='ScrollBar'>
+          <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template><ControlTemplate TargetType='Thumb'><Border CornerRadius='4' Background='#45455A'/></ControlTemplate></Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <DockPanel Margin='14'>
+    <DockPanel DockPanel.Dock='Top' Margin='0,0,0,10'>
+      <Image Name='imgLogo' Width='40' Height='40' Margin='0,0,10,0' FlowDirection='LeftToRight'/>
+      <StackPanel DockPanel.Dock='Right' Orientation='Horizontal' VerticalAlignment='Center'>
+        <Button Name='btnLibrary' Content='الملحقات' Margin='0,0,6,0'/>
+        <Button Name='btnNews' Content='الجديد'/>
+      </StackPanel>
+      <StackPanel VerticalAlignment='Center'>
+        <TextBlock Text='عارض الانميشن' FontSize='17' FontWeight='Bold' TextTrimming='CharacterEllipsis'/>
+        <TextBlock Name='lblVersion' Foreground='#8A8AA0' FontSize='11'/>
+      </StackPanel>
     </DockPanel>
-    <DockPanel DockPanel.Dock='Bottom' Margin='0,8,0,0'>
-      <Button Name='btnPrev' Content='السابق' Padding='14,5'/>
-      <Button Name='btnNext' DockPanel.Dock='Right' Content='التالي' Padding='14,5'/>
-      <Slider Name='sldSize' DockPanel.Dock='Right' Width='130' Minimum='110' Maximum='320' Value='190' VerticalAlignment='Center' Margin='10,0'/>
-      <TextBlock Name='lblInfo' Foreground='#CCCCCC' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-    </DockPanel>
-    <ScrollViewer Name='scroll' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
-      <WrapPanel Name='gallery'/>
-    </ScrollViewer>
+    <WrapPanel DockPanel.Dock='Top'>
+      <Button Name='btnFolder' Content='اختر المجلد' Margin='0,0,8,8'/>
+      <Button Name='btnRefresh' Content='تحديث القائمة' Margin='0,0,8,8'/>
+      <Button Name='btnCapCut' Content='وضع كب كت' Margin='0,0,8,8'/>
+      <Button Name='btnFfmpeg' Content='تفعيل كل الصيغ' Margin='0,0,8,8'/>
+      <Button Name='btnUpdate' Content='تحديث البرنامج' Margin='0,0,8,8'/>
+      <CheckBox Name='chkTop' Content='فوق كل النوافذ' Foreground='#ECECF4' VerticalAlignment='Center' Margin='0,0,0,8'/>
+    </WrapPanel>
+    <Grid Name='searchRow' DockPanel.Dock='Top' Margin='0,0,0,8'>
+      <TextBox Name='txtSearch'/>
+      <TextBlock Name='lblHint' Text='ابحث باسم الملف أو المجلد' Foreground='#6F6F86' Margin='14,0' VerticalAlignment='Center' IsHitTestVisible='False'/>
+    </Grid>
+    <StackPanel Name='bottomBar' DockPanel.Dock='Bottom' Margin='0,8,0,0'>
+      <DockPanel>
+        <Button Name='btnPrev' Content='السابق'/>
+        <Button Name='btnNext' DockPanel.Dock='Right' Content='التالي'/>
+        <Slider Name='sldSize' DockPanel.Dock='Right' Width='100' Minimum='110' Maximum='320' Value='190' VerticalAlignment='Center' Margin='10,0'/>
+        <TextBlock Name='lblInfo' Foreground='#A9A9BD' HorizontalAlignment='Center' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>
+      </DockPanel>
+    </StackPanel>
+    <Grid>
+      <ScrollViewer Name='scroll' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
+        <WrapPanel Name='gallery'/>
+      </ScrollViewer>
+      <ScrollViewer Name='newsScroll' Visibility='Collapsed' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'>
+        <StackPanel Name='news'/>
+      </ScrollViewer>
+    </Grid>
   </DockPanel>
 </Window>";
+
+    const string Accent = "#6D5DF6", Plain = "#22222D";
+
+    static object Parse(string xaml)
+    {
+        return Framework.GetType("System.Windows.Markup.XamlReader", true)
+            .GetMethod("Parse", new[] { typeof(string) }).Invoke(null, new object[] { xaml });
+    }
+
+    // If the styled layout is ever rejected, open with the plain look so the update button stays usable.
+    static object MainWindow()
+    {
+        try { return Parse(Xaml); }
+        catch (Exception)
+        {
+            int a = Xaml.IndexOf("<Window.Resources>"), b = Xaml.IndexOf("</Window.Resources>") + "</Window.Resources>".Length;
+            return Parse(Xaml.Remove(a, b - a).Replace("Foreground='#ECECF4' FontFamily", "FontFamily").Replace("Background='#0F0F14'", "Background='#CCCCD4'"));
+        }
+    }
+
+    static bool IsRtl(string text)
+    {
+        foreach (char c in text)
+        {
+            if (c >= 0x0590 && c <= 0x08FF) return true;
+            if (char.IsLetter(c)) return false;
+        }
+        return false;
+    }
+
+    static void Direction(object element, string text) { Set(element, "FlowDirection", IsRtl(text) ? "RightToLeft" : "LeftToRight"); }
+
+    static object Text(string value, string color, string size)
+    {
+        dynamic t = New(Framework, "System.Windows.Controls.TextBlock");
+        t.Text = value;
+        Set((object)t, "Foreground", color); Set((object)t, "FontSize", size);
+        Set((object)t, "TextWrapping", "Wrap"); Set((object)t, "Margin", "0,0,0,6");
+        return (object)t;
+    }
+
+    // Our own dialog: Windows message boxes lay Arabic text out left to right.
+    static bool Ask(string message, string detail, bool yesNo)
+    {
+        dynamic d = Parse(@"<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
+  Title='عارض الانميشن' Width='420' SizeToContent='Height' ResizeMode='NoResize' FlowDirection='RightToLeft' Language='ar-JO'
+  Background='#17171F' FontFamily='Segoe UI' FontSize='14' WindowStartupLocation='CenterOwner' ShowInTaskbar='False' Topmost='True'>
+  <StackPanel Margin='20'>
+    <TextBlock x:Name='msg' Foreground='#ECECF4' TextWrapping='Wrap'/>
+    <TextBox x:Name='detail' FlowDirection='LeftToRight' IsReadOnly='True' TextWrapping='Wrap' MaxHeight='140' Margin='0,12,0,0' VerticalScrollBarVisibility='Auto'/>
+    <StackPanel Orientation='Horizontal' HorizontalAlignment='Center' Margin='0,18,0,0'>
+      <Button x:Name='yes' Content='موافق' MinWidth='96' Padding='10,6' IsDefault='True'/>
+      <Button x:Name='no' Content='إلغاء' MinWidth='96' Padding='10,6' Margin='10,0,0,0' IsCancel='True'/>
+    </StackPanel>
+  </StackPanel>
+</Window>");
+        dynamic msg = d.FindName("msg"), more = d.FindName("detail"), yes = d.FindName("yes"), no = d.FindName("no");
+        msg.Text = message;
+        more.Text = detail ?? "";
+        if (string.IsNullOrEmpty(detail)) Set((object)more, "Visibility", "Collapsed");
+        if (!yesNo) Set((object)no, "Visibility", "Collapsed");
+        bool result = false;
+        On((object)yes, "Click", (s, e) => { result = true; d.Close(); });
+        On((object)no, "Click", (s, e) => d.Close());
+        try { d.Owner = window; } catch (Exception) { }
+        d.ShowDialog();
+        return result;
+    }
+
+    static void ShowTab(bool showNews)
+    {
+        foreach (string n in new[] { "scroll", "searchRow", "bottomBar" }) Set((object)Find(n), "Visibility", showNews ? "Collapsed" : "Visible");
+        Set((object)Find("newsScroll"), "Visibility", showNews ? "Visible" : "Collapsed");
+        Set((object)Find("btnNews"), "Background", showNews ? Accent : Plain);
+        Set((object)Find("btnLibrary"), "Background", showNews ? Plain : Accent);
+    }
+
+    static void FillNews()
+    {
+        dynamic panel = Find("news");
+        using (var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("CHANGELOG.txt"), System.Text.Encoding.UTF8))
+        {
+            string line;
+            while ((line = reader.ReadLine()) != null)
+            {
+                if (line.Length == 0) continue;
+                bool head = line.StartsWith("# ");
+                dynamic t = Text(head ? line.Substring(2) : "•  " + line, head ? "#9D91FF" : "#D5D5E2", head ? "17" : "13");
+                if (head) Set((object)t, "Margin", "0,12,0,8");
+                panel.Children.Add(t);
+            }
+        }
+    }
+
+    static double[] before;
+
+    // A narrow window pinned to the side of the screen, to drag from while CapCut is open.
+    static void ToggleCapCut()
+    {
+        if (before == null)
+        {
+            before = new double[] { window.Left, window.Top, window.Width, window.Height };
+            dynamic area = Framework.GetType("System.Windows.SystemParameters", true).GetProperty("WorkArea").GetValue(null, null);
+            Set((object)window, "WindowState", "Normal");
+            window.Width = 420.0; window.Height = (double)area.Height;
+            window.Left = (double)area.Right - 420.0; window.Top = (double)area.Top;
+            sldSize.Value = 170.0;
+            window.Topmost = true; chkTop.IsChecked = true;
+        }
+        else
+        {
+            window.Left = before[0]; window.Top = before[1]; window.Width = before[2]; window.Height = before[3];
+            before = null;
+            sldSize.Value = 190.0;
+            window.Topmost = false; chkTop.IsChecked = false;
+        }
+        Set((object)Find("btnCapCut"), "Background", before == null ? Plain : Accent);
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
+    static void DarkTitleBar()
+    {
+        try
+        {
+            dynamic helper = Activator.CreateInstance(Framework.GetType("System.Windows.Interop.WindowInteropHelper", true), new object[] { (object)window });
+            IntPtr handle = helper.Handle;
+            int on = 1;
+            DwmSetWindowAttribute(handle, 20, ref on, 4);
+        }
+        catch (Exception) { }
+    }
 
     [STAThread]
     static void Main()
@@ -93,8 +294,7 @@ class App
     {
         Framework = Assembly.Load("PresentationFramework" + Token);
         Core = Assembly.Load("PresentationCore" + Token);
-        window = Framework.GetType("System.Windows.Markup.XamlReader", true)
-            .GetMethod("Parse", new[] { typeof(string) }).Invoke(null, new object[] { Xaml });
+        window = MainWindow();
         gallery = Find("gallery"); txtSearch = Find("txtSearch"); lblInfo = Find("lblInfo"); sldSize = Find("sldSize");
         btnPrev = Find("btnPrev"); btnNext = Find("btnNext"); chkTop = Find("chkTop"); scroll = Find("scroll");
         window.Icon = (dynamic)Picture("logo.ico");
@@ -107,6 +307,14 @@ class App
                 if (dlg.ShowDialog() == DialogResult.OK) SetFolder(dlg.SelectedPath);
         });
         On((object)Find("btnRefresh"), "Click", (s, e) => ReadFolder());
+        Find("lblVersion").Text = "الإصدار " + Current.ToString(2);
+        Set((object)Find("btnFolder"), "Background", Accent);
+        FillNews();
+        ShowTab(false);
+        On((object)Find("btnLibrary"), "Click", (s, e) => ShowTab(false));
+        On((object)Find("btnNews"), "Click", (s, e) => ShowTab(true));
+        On((object)Find("btnCapCut"), "Click", (s, e) => ToggleCapCut());
+        On((object)window, "SourceInitialized", (s, e) => DarkTitleBar());
         On((object)Find("btnUpdate"), "Click", (s, e) => Update());
         try { File.Delete(Application.ExecutablePath + ".old"); } catch { }
         btnFfmpeg = Find("btnFfmpeg");
@@ -115,7 +323,13 @@ class App
         On((object)btnPrev, "Click", (s, e) => { page--; ShowPage(); });
         On((object)btnNext, "Click", (s, e) => { page++; ShowPage(); });
         On((object)chkTop, "Click", (s, e) => { window.Topmost = (bool)chkTop.IsChecked; });
-        On((object)txtSearch, "TextChanged", (s, e) => { if (folder != null) Filter(); });
+        On((object)txtSearch, "TextChanged", (s, e) =>
+        {
+            string q = txtSearch.Text;
+            Set((object)Find("lblHint"), "Visibility", q.Length == 0 ? "Visible" : "Collapsed");
+            Set((object)txtSearch, "FlowDirection", q.Length == 0 || IsRtl(q) ? "RightToLeft" : "LeftToRight");
+            if (folder != null) Filter();
+        });
         On((object)sldSize, "ValueChanged", (s, e) => { foreach (dynamic c in gallery.Children) Resize(c); });
         On((object)window, "PreviewDragOver", (s, e) =>
         {
@@ -132,37 +346,108 @@ class App
 
         try { folder = File.ReadAllText(Path.Combine(settingsDir, "folder.txt")).Trim(); } catch { }
         ReadFolder();
+        CheckForUpdate();
         window.ShowDialog();
     }
 
     const string UpdateUrl = "https://raw.githubusercontent.com/kalafglk-droid/animation-viewer/main/dist/";
 
+    static Version Current { get { return Assembly.GetExecutingAssembly().GetName().Version; } }
+    static bool updating;
+
+    static void Tip(object card, string first, string second)
+    {
+        dynamic panel = New(Framework, "System.Windows.Controls.StackPanel");
+        Set((object)panel, "MaxWidth", "360");
+        foreach (string line in new[] { first, second })
+        {
+            dynamic t = Text(line, "Black", "12");
+            Direction((object)t, line);
+            panel.Children.Add(t);
+        }
+        ((dynamic)card).ToolTip = panel;
+    }
+
+    static Version Latest(System.Net.WebClient web)
+    {
+        System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; // TLS 1.2
+        return new Version(web.DownloadString(UpdateUrl + "version.txt?t=" + DateTime.UtcNow.Ticks).Trim());
+    }
+
+    static void Background(Action action) { new System.Threading.Thread(() => action()) { IsBackground = true }.Start(); }
+
+    // Only looks; installing happens when the button is pressed.
+    static void CheckForUpdate()
+    {
+        Background(() =>
+        {
+            try
+            {
+                using (var web = new System.Net.WebClient())
+                {
+                    Version latest = Latest(web);
+                    if (latest <= Current) return;
+                    Ui(() =>
+                    {
+                        dynamic button = Find("btnUpdate");
+                        button.Content = "حدّث الآن إلى " + latest.ToString(2);
+                        Set((object)button, "Background", "#1E9E6A");
+                    });
+                }
+            }
+            catch (Exception) { }
+        });
+    }
+
     static void Update()
     {
+        if (updating) return;
+        if (installing) { Ask("انتظر لين يخلص تنزيل FFmpeg.", null, false); return; }
+        updating = true;
+        dynamic button = Find("btnUpdate");
+        button.IsEnabled = false;
+        button.Content = "جاري التحديث...";
         string exe = Application.ExecutablePath, fresh = exe + ".new", old = exe + ".old";
-        try
+        Background(() =>
         {
-            System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072; // TLS 1.2
-            string nocache = "?t=" + DateTime.UtcNow.Ticks;
-            Version current = Assembly.GetExecutingAssembly().GetName().Version, latest;
-            using (var web = new System.Net.WebClient())
+            string error = null;
+            bool none = false;
+            try
             {
-                latest = new Version(web.DownloadString(UpdateUrl + "version.txt" + nocache).Trim());
-                if (latest <= current) { MessageBox.Show("عندك آخر نسخة (" + current + ")", "عارض الانميشن"); return; }
-                if (MessageBox.Show("فيه نسخة جديدة " + latest + "، تبي تحدّث الحين؟", "عارض الانميشن",
-                    MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                web.DownloadFile(UpdateUrl + "AnimationViewer.exe" + nocache, fresh);
+                using (var web = new System.Net.WebClient())
+                {
+                    Version latest = Latest(web);
+                    none = latest <= Current;
+                    if (!none)
+                    {
+                        web.DownloadFile(UpdateUrl + "AnimationViewer.exe?t=" + DateTime.UtcNow.Ticks, fresh);
+                        if (AssemblyName.GetAssemblyName(fresh).Version != latest)
+                            throw new InvalidDataException("Version mismatch, try again in a few minutes.");
+                        File.Delete(old);
+                        File.Move(exe, old);
+                        try { File.Move(fresh, exe); }
+                        catch { File.Move(old, exe); throw; }
+                    }
+                }
             }
-            if (AssemblyName.GetAssemblyName(fresh).Version != latest)
-                throw new InvalidDataException("الملف المنزّل ما يطابق رقم النسخة، جرّب بعد شوي.");
-            File.Delete(old);
-            File.Move(exe, old);
-            try { File.Move(fresh, exe); }
-            catch { File.Move(old, exe); throw; }
-            System.Diagnostics.Process.Start(exe);
-            window.Close();
-        }
-        catch (Exception ex) { MessageBox.Show("ما قدرت أحدّث:\n" + ex.Message, "عارض الانميشن"); }
+            catch (Exception ex) { error = ex.Message; }
+            Ui(() =>
+            {
+                if (error == null && !none)
+                {
+                    // The new version opens by itself in place of this window.
+                    System.Diagnostics.Process.Start(exe);
+                    window.Close();
+                    return;
+                }
+                updating = false;
+                button.IsEnabled = true;
+                button.Content = "تحديث البرنامج";
+                Set((object)button, "Background", Plain);
+                if (error != null) Ask("ما قدرت أحدّث البرنامج.", error, false);
+                else Ask("عندك آخر نسخة.", null, false);
+            });
+        });
     }
 
     // ---- previews for formats Windows cannot play ----
@@ -181,9 +466,8 @@ class App
     static void InstallFfmpeg()
     {
         if (installing || File.Exists(FfmpegPath)) return;
-        if (MessageBox.Show("عشان تنعرض كل صيغ الفيديو، البرنامج يحتاج أداة FFmpeg المجانية.\n" +
-            "بينزّلها مرة وحدة (حوالي 115 ميجا) من:\ngithub.com/GyanD/codexffmpeg\n\nأنزّلها الحين؟",
-            "عارض الانميشن", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (!Ask("عشان تنعرض كل صيغ الفيديو، البرنامج يحتاج أداة FFmpeg المجانية.\nينزّلها مرة وحدة، وحجمها حوالي 115 ميجا. أنزّلها الحين؟",
+            "github.com/GyanD/codexffmpeg", true)) return;
         installing = true;
         btnFfmpeg.IsEnabled = false;
         System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
@@ -217,7 +501,7 @@ class App
                 btnFfmpeg.IsEnabled = true;
                 ShowFfmpegButton();
                 ShowPage();
-                if (error != null) MessageBox.Show("ما قدرت أنزّل FFmpeg:\n" + error, "عارض الانميشن");
+                if (error != null) Ask("ما قدرت أنزّل FFmpeg.", error, false);
             });
         };
         web.DownloadFileAsync(new Uri(FfmpegUrl), zip);
@@ -396,13 +680,17 @@ class App
         dynamic stack = New(Framework, "System.Windows.Controls.StackPanel");
         dynamic box = New(Framework, "System.Windows.Controls.Grid");
         dynamic name = New(Framework, "System.Windows.Controls.TextBlock");
-        Set((object)card, "Margin", "5"); Set((object)card, "Padding", "5"); Set((object)card, "CornerRadius", "8");
-        Set((object)card, "Background", "#2A2A31"); Set((object)card, "Cursor", "Hand");
+        Set((object)card, "Margin", "5"); Set((object)card, "Padding", "5"); Set((object)card, "CornerRadius", "12");
+        Set((object)card, "Background", "#1B1B25"); Set((object)card, "Cursor", "Hand");
         Set((object)box, "Background", "#55555F"); Set((object)box, "FlowDirection", "LeftToRight");
-        Set((object)name, "Foreground", "White"); Set((object)name, "FlowDirection", "LeftToRight");
-        Set((object)name, "TextTrimming", "CharacterEllipsis"); Set((object)name, "Margin", "0,5,0,0");
+        Set((object)name, "Foreground", "#D5D5E2");
+        Set((object)name, "TextTrimming", "CharacterEllipsis"); Set((object)name, "Margin", "2,6,2,0");
         name.Text = Path.GetFileName(file);
-        card.ToolTip = Path.GetFileName(file) + "\nاسحبها لكب كت، أو اضغط مرتين لفتح مكانها";
+        Direction((object)name, name.Text);
+        dynamic status = Text("", "White", "12");
+        Set((object)status, "FlowDirection", "RightToLeft"); Set((object)status, "TextAlignment", "Center");
+        Set((object)status, "VerticalAlignment", "Center"); Set((object)status, "Margin", "6");
+        Tip((object)card, Path.GetFileName(file), "اسحبها لكب كت، أو اضغط مرتين لفتح مكانها");
 
         string ext = Path.GetExtension(file).ToLowerInvariant();
         if (ext == ".png" || ext == ".jpg" || ext == ".jpeg")
@@ -418,7 +706,7 @@ class App
                 bmp.EndInit();
                 image.Source = bmp;
             }
-            catch (Exception) { name.Text = "(تعذر العرض) " + Path.GetFileName(file); }
+            catch (Exception) { status.Text = "تعذر العرض"; }
             box.Children.Add(image);
         }
         else
@@ -436,18 +724,18 @@ class App
             Action convert = () =>
             {
                 converted = true;
-                name.Text = "جاري التجهيز... " + title;
+                status.Text = "جاري التجهيز...";
                 Enqueue(file, preview, error =>
                 {
-                    if (error == null) { name.Text = title; play(preview); }
-                    else { name.Text = "(تعذر العرض) " + title; card.ToolTip = title + "\n" + error; }
+                    if (error == null) { status.Text = ""; play(preview); }
+                    else { status.Text = "تعذر العرض"; Tip((object)card, title, error); }
                 });
             };
             On((object)media, "MediaEnded", (s, e) => { s.Position = TimeSpan.FromMilliseconds(1); s.Play(); });
             On((object)media, "MediaFailed", (s, e) =>
             {
                 if (!converted && File.Exists(FfmpegPath)) { convert(); return; }
-                name.Text = "(تعذر العرض) " + title;
+                status.Text = "تعذر العرض";
                 if (!File.Exists(FfmpegPath) && !asked)
                 {
                     asked = true;
@@ -459,6 +747,7 @@ class App
             else play(file);
         }
 
+        box.Children.Add(status);
         stack.Children.Add(box);
         stack.Children.Add(name);
         card.Child = stack;
